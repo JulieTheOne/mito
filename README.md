@@ -1,6 +1,6 @@
 # Mitochondrial DNA Analysis Pipeline
 
-This repository contains a complete pipeline for mitochondrial DNA (mtDNA) analysis, including quality control, read alignment, variant detection, NUMTs analysis, structural variant calling, and phylogenetic tree construction. The workflow is designed for long-read sequencing data (ONT/PacBio) and relies on a combination of Python scripts and shell scripts.
+This repository contains a comprehensive pipeline for mitochondrial DNA (mtDNA) analysis, including quality control, read alignment, variant detection, NUMTs analysis, structural variant calling, VCF generation, consensus sequence construction, and phylogenetic tree building. The workflow is designed for long-read sequencing data (ONT/PacBio) and relies on a combination of Python scripts and shell scripts.
 
 ---
 
@@ -13,12 +13,13 @@ This repository contains a complete pipeline for mitochondrial DNA (mtDNA) analy
   - [1. Quality Control (`qc.py`)](#1-quality-control-qcpy)  
   - [2. Read Alignment and BAM Statistics (`alignment_and_stats.py`)](#2-read-alignment-and-bam-statistics-alignment_and_statspy)  
   - [3. mtDNA-Server 2 Variant Calling (`mtdnaserver2.sh`)](#3-mtdna-server-2-variant-calling-mtdnaserver2sh)  
-  - [4. Structural Variant Detection (`run_sniffles2.sh`)](#4-structural-variant-detection-run_sniffles2sh)  
-  - [5. NUMTs Analysis (`numts.py`)](#5-numts-analysis-numtspy)  
-  - [6. Consensus Sequence and Phylogenetic Tree (`build_tree.sh`)](#6-consensus-sequence-and-phylogenetic-tree-build_treesh)  
+  - [4. Generate VCF from mtDNA-Server Annotated Table (`vcf_mtdnaserver2.py`)](#4-generate-vcf-from-mtdna-server-annotated-table-vcf_mtdnaserver2py)  
+  - [5. Structural Variant Detection (`run_sniffles2.sh`)](#5-structural-variant-detection-run_sniffles2sh)  
+  - [6. NUMTs Analysis (`numts.py`)](#6-numts-analysis-numtspy)  
+  - [7. Consensus Sequence Generation (`consensus_bcftools.sh`)](#7-consensus-sequence-generation-consensus_bcftoshs)  
+  - [8. Phylogenetic Tree Construction (`build_tree.sh`)](#8-phylogenetic-tree-construction-build_treesh)  
 - [Outputs](#outputs)  
 - [Dependencies](#dependencies)  
-- [License](#license)
 
 ---
 
@@ -31,7 +32,7 @@ conda env create -f mito_env.yaml
 conda activate mito_env
 ```
 
-This environment includes Python 3.10, bioinformatics tools such as `samtools`, `minimap2`, `fastqc`, `multiqc`, `MAFFT`, `IQ-TREE`, `Sniffles2`, `Medaka`, `NanoPlot`, and relevant Python packages (`pandas`, `biopython`, `pysam`, `matplotlib`, `openpyxl`).
+This environment includes Python 3.10, bioinformatics tools such as `samtools`, `minimap2`, `fastqc`, `multiqc`, `MAFFT`, `IQ-TREE`, `Sniffles2`, `Nextflow`, and relevant Python packages (`pandas`, `biopython`, `pysam`, `matplotlib`, `openpyxl`).
 
 ---
 
@@ -44,9 +45,11 @@ project/
 ├─ fastq_filtered/        # Filtered FASTQ files (after QC)
 ├─ qc_results/            # Quality control results (FastQC, MultiQC, NanoPlot)
 ├─ bam/                   # Sorted BAM files
+├─ output_mtdna2/         # mtDNA-Server 2 results (variants, haplogroups, reports)
+├─ vcf/                   # VCF files generated from mtDNA-Server annotated.txt
 ├─ sniffles_vcf/          # Structural variant VCF files and summaries
 ├─ numt_analysis/         # NUMTs analysis results
-├─ consensus/             # Medaka consensus sequences and aligned FASTA
+├─ consensus/             # Consensus sequences and aligned FASTA
 ├─ scripts/               # Pipeline scripts
 └─ mito_env.yaml          # Conda environment definition
 ```
@@ -58,9 +61,11 @@ project/
 1. **Quality control**: Filter reads by length, calculate Phred quality scores, generate visual summaries.  
 2. **Read alignment**: Map filtered reads to the revised Cambridge Reference Sequence (rCRS) using `minimap2`, generate BAM files, compute mapping statistics.  
 3. **Variant calling**: Run mtDNA-Server 2 on sorted BAM files for variant detection and haplogroup assignment.  
-4. **Structural variant detection**: Call structural variants (SVs) using Sniffles2 and summarize SV counts.  
-5. **NUMTs analysis**: Align reads to combined hg38+rCRS reference to identify nuclear mitochondrial sequences.  
-6. **Consensus sequences & phylogenetic tree**: Generate consensus sequences using Medaka, perform multiple sequence alignment with MAFFT, and construct phylogenetic trees with IQ-TREE.
+4. **Generate VCF**: Convert mtDNA-Server 2 `variants.annotated.txt` to standard VCF using `vcf_mtdnaserver2.py`.  
+5. **Structural variant detection**: Call structural variants (SVs) using Sniffles2 and summarize SV counts.  
+6. **NUMTs analysis**: Align reads to combined hg38+rCRS reference to identify nuclear mitochondrial sequences.  
+7. **Consensus sequences**: Generate consensus sequences using `consensus_bcftools.sh` (heteroplasmy-aware).  
+8. **Phylogenetic tree construction**: Perform multiple sequence alignment using MAFFT and build phylogenetic trees with IQ-TREE.
 
 ---
 
@@ -113,7 +118,23 @@ Output: `output_mtdna2/` containing variants, haplogroup assignments, and report
 
 ---
 
-### 4. Structural Variant Detection (`run_sniffles2.sh`)
+### 4. Generate VCF from mtDNA-Server Annotated Table (`vcf_mtdnaserver2.py`)
+
+- Converts `variants.annotated.txt` from mtDNA-Server 2 into standard VCF format.  
+- Handles SNPs and small INDELs, computes `AD` (allelic depth) and `AF` (allele fraction), and writes compressed and indexed VCFs.  
+- Supports multi-sample merging.  
+
+Run:
+
+```bash
+python vcf_mtdnaserver2.py
+```
+
+Output: `vcf/*.vcf.gz`, merged VCF: `vcf/merged_samples.vcf.gz`.
+
+---
+
+### 5. Structural Variant Detection (`run_sniffles2.sh`)
 
 - Calls structural variants ≥50 bp using Sniffles2.  
 - Generates per-sample VCFs and Excel summary of SV counts.  
@@ -128,7 +149,7 @@ Output: `sniffles_vcf/` with `.vcf` files and `sv_summary.xlsx`.
 
 ---
 
-### 5. NUMTs Analysis (`numts.py`)
+### 6. NUMTs Analysis (`numts.py`)
 
 - Aligns reads to combined hg38+rCRS reference.  
 - Identifies reads mapping to both mitochondrial and nuclear genomes.  
@@ -144,11 +165,27 @@ Output: `numt_analysis/` with Excel files for per-sample summaries and combined 
 
 ---
 
-### 6. Consensus Sequence and Phylogenetic Tree (`build_tree.sh`)
+### 7. Consensus Sequence Generation (`consensus_bcftools.sh`)
 
-- Generates consensus sequences using Medaka.  
-- Performs multiple sequence alignment using MAFFT.  
-- Builds phylogenetic trees using IQ-TREE.  
+- Generates consensus FASTA sequences from BAM files using `bcftools`.  
+- Retains low-frequency variants (heteroplasmy-aware, AF ≥ 0.01).  
+- Produces one consensus per sample.  
+
+Run:
+
+```bash
+bash consensus_bcftools.sh
+```
+
+Output: `consensus_bcftools/*.fasta`.
+
+---
+
+### 8. Phylogenetic Tree Construction (`build_tree.sh`)
+
+- Performs multiple sequence alignment using MAFFT on consensus sequences.  
+- Builds phylogenetic trees with IQ-TREE.  
+- Can visualize tree using [FigTree](http://tree.bio.ed.ac.uk/software/figtree/).  
 
 Run:
 
@@ -159,9 +196,7 @@ bash build_tree.sh
 Output:  
 - Consensus sequences: `consensus/fasta/`  
 - Aligned FASTA: `consensus/aligned.fasta`  
-- Phylogenetic tree: `consensus/aligned.fasta.treefile`  
-
-Visualize tree with [FigTree v1.4.4](http://tree.bio.ed.ac.uk/software/figtree/).
+- Phylogenetic tree: `consensus/aligned.fasta.treefile`.
 
 ---
 
@@ -170,9 +205,11 @@ Visualize tree with [FigTree v1.4.4](http://tree.bio.ed.ac.uk/software/figtree/)
 - QC: `qc_results/`  
 - BAM and alignment stats: `bam/`  
 - Variant calling: `output_mtdna2/`  
+- VCF: `vcf/`  
 - Structural variants: `sniffles_vcf/`  
 - NUMTs: `numt_analysis/`  
-- Consensus sequences and tree: `consensus/`
+- Consensus sequences: `consensus_bcftools/`  
+- Phylogenetic tree: `consensus/`
 
 ---
 
@@ -180,7 +217,7 @@ Visualize tree with [FigTree v1.4.4](http://tree.bio.ed.ac.uk/software/figtree/)
 
 - Python 3.10  
 - Conda packages: `pandas`, `biopython`, `pysam`, `matplotlib`, `openpyxl`  
-- Bioinformatics tools: `samtools`, `minimap2`, `seqkit`, `fastqc`, `multiqc`, `mafft`, `iqtree2`, `sniffles`, `medaka`, `NanoPlot`, `nextflow`, `openjdk`, `mamba`  
+- Bioinformatics tools: `samtools`, `minimap2`, `fastqc`, `multiqc`, `mafft`, `iqtree2`, `sniffles`, `Nextflow`, `openjdk`, `mamba`  
 
 Install environment:
 
@@ -190,7 +227,3 @@ conda activate mito_env
 ```
 
 ---
-
-## License
-
-[MIT License](LICENSE)
