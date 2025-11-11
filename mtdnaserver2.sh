@@ -16,7 +16,7 @@ MTDNA_SERVER_DIR="$WORKDIR/mtdna-server-2"
 BAM_DIR="$WORKDIR/bam"
 OUTPUT_DIR="$WORKDIR/output_mtdna2"
 
-PROFILE="docker"  # docker/local/singularity
+PROFILE="docker"
 DETECTION_LIMIT=0.10
 SUBSAMPLING_COVERAGE=2000
 MIN_MEAN_COVERAGE=50
@@ -58,11 +58,9 @@ fi
 
 echo ">>> Running mtDNA-Server 2 workflow..."
 nextflow run . -profile "$PROFILE" \
-  --files "$FILES" \
+  --files "$BAM_DIR/*.sorted.bam" \
   --output "$OUTPUT_DIR" \
-  --mode all \
-  --export_vcf true \
-  --export_consensus true \
+  --mode fusion \
   --detection_limit "$DETECTION_LIMIT" \
   --coverage_estimation off \
   --subsampling on \
